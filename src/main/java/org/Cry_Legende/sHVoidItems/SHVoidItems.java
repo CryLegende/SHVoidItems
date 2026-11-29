@@ -97,7 +97,10 @@ public class SHVoidItems extends JavaPlugin implements Listener, TabExecutor {
     private volatile long defaultExpireSeconds;
     private volatile double defaultPrice;
     private volatile Map<String, Double> customPrices;
-    private volatile Sound buySound;
+    // Sons de la charte : rachat = validation, refus = refus, changement de page et retour = navigation (null = aucun)
+    private volatile Tone buyTone;
+    private volatile Tone denyTone;
+    private volatile Tone navTone;
     private volatile Set<Material> blacklist;
     private volatile Map<String, String> messages;
     private volatile String countdownFormat;
@@ -409,8 +412,9 @@ public class SHVoidItems extends JavaPlugin implements Listener, TabExecutor {
                 if (custom.contains(k + ".price")) prices.put(k, custom.getDouble(k + ".price"));
             }
         }
-        Sound sound = sound(cfg.getString("options.buy-sound"));
-        if (sound == null) getLogger().warning("options.buy-sound invalide : aucun son ne sera joué à l'achat.");
+        Tone buy = tone(cfg, "options.buy-sound", "entity.experience_orb.pickup", 0.35, 1.2);
+        Tone deny = tone(cfg, "options.refus-sound", "entity.villager.no", 0.6, 1.0);
+        Tone nav = tone(cfg, "options.nav-sound", "item.book.page_turn", 0.8, 1.0);
 
         menuTitle = title;
         itemsPerPage = perPage;
@@ -420,7 +424,9 @@ public class SHVoidItems extends JavaPlugin implements Listener, TabExecutor {
         defaultExpireSeconds = cfg.getLong("defaults.expire-seconds", 86400L);
         defaultPrice = cfg.getDouble("defaults.price", 1D);
         customPrices = prices;
-        buySound = sound;
+        buyTone = buy;
+        denyTone = deny;
+        navTone = nav;
         blacklist = cfg.getStringList("blacklist").stream().map(Material::matchMaterial).filter(Objects::nonNull).collect(Collectors.toUnmodifiableSet());
         messages = loadedMessages;
         countdownFormat = cfg.getString("countdown-format", "");
@@ -727,17 +733,21 @@ public class SHVoidItems extends JavaPlugin implements Listener, TabExecutor {
         int slot = e.getSlot();
         MenuItemDef close = menuItems.get("close");
         if (close != null && slot == close.slot()) {
-            if (close.command() != null && !close.command().isEmpty()) p.performCommand(close.command());
-            else p.closeInventory();
+            if (close.command() != null && !close.command().isEmpty()) {
+                play(navTone, p);
+                p.performCommand(close.command());
+            } else p.closeInventory();
             return;
         }
         MenuItemDef prev = menuItems.get("prev-page");
         MenuItemDef next = menuItems.get("next-page");
         if (prev != null && slot == prev.slot()) {
+            play(navTone, p);
             openMenu(p, menu.island(), menu.page() - 1);
             return;
         }
         if (next != null && slot == next.slot()) {
+            play(navTone, p);
             openMenu(p, menu.island(), menu.page() + 1);
             return;
         }
@@ -764,11 +774,13 @@ public class SHVoidItems extends JavaPlugin implements Listener, TabExecutor {
         double price = getPrice(item.template().getType());
         if (!hasSufficientFunds(p, price)) {
             send(p, "purchase-no-funds", "%currency%", currencyName());
+            play(denyTone, p);
             return;
         }
         // Toute la quantité doit tenir chez le joueur : ce qui n'y tient pas serait déjà payé
         if (!giver.fits(p, item.template(), item.amount())) {
             send(p, "purchase-no-space");
+            play(denyTone, p);
             return;
         }
         // Retrait de la map avant de payer et de donner : un second clic ne trouve plus l'item, et un cumul arrivé
@@ -782,7 +794,7 @@ public class SHVoidItems extends JavaPlugin implements Listener, TabExecutor {
             .replace("%amount%", String.valueOf(item.amount()))
             .replace("%item%", itemName(item.template()))
             .replace("%price%", String.valueOf((int) Math.ceil(price))));
-        if (buySound != null) p.playSound(p.getLocation(), buySound, 1f, 1f);
+        play(buyTone, p);
         send(p, "purchase-success");
         p.closeInventory();
     }
@@ -873,6 +885,30 @@ public class SHVoidItems extends JavaPlugin implements Listener, TabExecutor {
             name.append(Character.toUpperCase(word.charAt(0))).append(word.substring(1));
         }
         return name.toString();
+    }
+
+    /** Un son de la config avec son volume et sa hauteur. */
+    private record Tone(Sound sound, float volume, float pitch) {
+    }
+
+    private static void play(Tone tone, Player p) {
+        if (tone != null) p.playSound(p.getLocation(), tone.sound(), tone.volume(), tone.pitch());
+    }
+
+    /**
+     * Son d'une option (clé, puis clé-volume et clé-pitch) : vide ou none = aucun son, une clé absente prend la valeur
+     * de la charte.
+     */
+    private Tone tone(FileConfiguration cfg, String path, String fallback, double volume, double pitch) {
+        String raw = cfg.getString(path, fallback);
+        if (raw == null || raw.isBlank() || raw.trim().equalsIgnoreCase("none")) return null;
+        Sound sound = sound(raw);
+        if (sound == null) {
+            getLogger().warning(path + " invalide : aucun son ne sera joué.");
+            return null;
+        }
+        return new Tone(sound, (float) Math.clamp(cfg.getDouble(path + "-volume", volume), 0, 4),
+            (float) Math.clamp(cfg.getDouble(path + "-pitch", pitch), 0.5, 2));
     }
 
     /** Son lu en config : ancien nom (ENTITY_PLAYER_LEVELUP) ou clé (minecraft:entity.player.levelup). */

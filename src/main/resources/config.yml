@@ -81,8 +81,18 @@ lore:
   - "&7&o(( &5&oCliquez pour récupérer &7&o))"
 
 options:
-  # Son joué au rachat (clé du son), vide pour aucun
-  buy-sound: "minecraft:ambient.basalt_deltas.mood"
+  # Son joué au rachat d'un objet (validation) : clé du son, vide ou none pour aucun
+  buy-sound: "minecraft:entity.experience_orb.pickup"
+  buy-sound-volume: 0.35
+  buy-sound-pitch: 1.2
+  # Son joué quand un rachat est refusé : pas assez d'éclats ou pas de place (refus)
+  refus-sound: "minecraft:entity.villager.no"
+  refus-sound-volume: 0.6
+  refus-sound-pitch: 1.0
+  # Son joué au changement de page et au bouton retour du menu (navigation)
+  nav-sound: "minecraft:item.book.page_turn"
+  nav-sound-volume: 0.8
+  nav-sound-pitch: 1.0
 
 # Marge en blocs autour d'une île où un item tombé dans le vide lui est encore attribué.
 void-margin: 3.0
