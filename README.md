@@ -28,11 +28,7 @@ Utilisé sur : **Opale**.
 ## Dépendances
 
 - Obligatoires : `SuperiorSkyblock2`, `Vault`
-- Optionnelles :
-  - `SHLogs` : journal des rachats, sinon écrits dans la console ;
-  - `WildStacker` : la quantité retenue pour une pile d'items au sol est sa quantité réelle, et non celle, plafonnée, de l'entité ;
-  - `SHInventoryPages` : un rachat se range dans l'inventaire porté puis dans les autres pages du joueur, et ne demande plus d'emplacements libres dans l'inventaire porté ;
-  - `SHNetwork` et `SHSkyBridge` : mode réseau
+- Optionnelles : `SHLogs` (journal des rachats, sinon écrits dans la console), `WildStacker` (la quantité retenue pour une pile d'items au sol est sa quantité réelle, et non celle, plafonnée, de l'entité), `SHInventoryPages` (un rachat se range dans l'inventaire porté puis dans les autres pages du joueur, sans demander d'emplacements libres dans l'inventaire porté), `SHNetwork` et `SHSkyBridge` (mode réseau)
 
 ## Mode réseau
 
@@ -44,7 +40,7 @@ Avec **SHSkyBridge** et **SHNetwork** installés (plusieurs serveurs se partagen
 - `/void` envoie le joueur sur le serveur de son île quand elle est ailleurs : le menu s'ouvre à son arrivée (durée de validité `reseau.arrivee-secondes`) ;
 - `/void <joueur>` indique le serveur de l'île quand elle n'est pas hébergée ici.
 
-Sans eux, ou sans la clé `reseau`, le plugin se comporte comme avant.
+Sans eux, ou sans la clé `reseau`, le plugin se comporte comme sur un serveur seul.
 
 ## Commandes
 
