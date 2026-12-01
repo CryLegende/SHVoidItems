@@ -19,7 +19,6 @@ import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
-import org.bukkit.Registry;
 import org.bukkit.Sound;
 import org.bukkit.World;
 import org.bukkit.command.Command;
@@ -78,6 +77,8 @@ public class SHVoidItems extends JavaPlugin implements Listener, TabExecutor {
     // Ligne de 'lore' remplacée par le lore d'origine de l'item
     private static final String ORIGINAL_LORE = "%lore%";
     private static final LegacyComponentSerializer LEGACY = LegacyComponentSerializer.legacyAmpersand();
+    // Sections de config.yml propres au serveur (prix par matériau, boutons du menu) : le jar n'y ajoute rien
+    private static final String[] CONTENUS_CONFIG = {"custom", "menu.items"};
 
     private Economy economy;
     private final Map<UUID, Map<String, TrackedItem>> islandsItems = new ConcurrentHashMap<>();
@@ -125,12 +126,19 @@ public class SHVoidItems extends JavaPlugin implements Listener, TabExecutor {
     // Joueurs envoyés ici par un autre serveur pour ouvrir le menu de leur île : joueur -> fin de validité (ms)
     private final Map<UUID, Long> pendingMenus = new ConcurrentHashMap<>();
     private volatile long arrivalKeepMs = 60_000L;
+    // Réglages de config.yml, complétés par les options nouvelles du jar
+    private volatile YamlConfiguration config = new YamlConfiguration();
 
     @Override
     public void onEnable() {
         itemIdKey = new NamespacedKey(this, "void_item_id");
-        saveDefaultConfig();
-        if (!new File(getDataFolder(), "messages.yml").exists()) saveResource("messages.yml", false);
+        try {
+            config = FichierConfig.charger(this, "config.yml", CONTENUS_CONFIG);
+        } catch (IOException | InvalidConfigurationException e) {
+            getLogger().log(Level.SEVERE, "config.yml illisible, valeurs du jar utilisées : " + shortError(e));
+            config = new YamlConfiguration();
+            config.setDefaults(jarFile("config.yml"));
+        }
         FileConfiguration cfg = getConfig();
         networkConfigured = cfg.getBoolean("reseau.actif", true);
         applySettings(cfg, loadMessages());
@@ -332,23 +340,21 @@ public class SHVoidItems extends JavaPlugin implements Listener, TabExecutor {
      * une erreur YAML garde la configuration en place. data.yml n'est jamais relu.
      */
     private void reload(CommandSender sender) {
-        File configFile = new File(getDataFolder(), "config.yml");
-        File messagesFile = new File(getDataFolder(), "messages.yml");
         YamlConfiguration config;
         YamlConfiguration messageFile;
         try {
-            config = parseConfig(configFile);
+            config = FichierConfig.charger(this, "config.yml", CONTENUS_CONFIG);
         } catch (IOException | InvalidConfigurationException e) {
-            send(sender, "reload-error", "{file}", configFile.getName(), "{error}", shortError(e));
+            send(sender, "reload-error", "{file}", "config.yml", "{error}", shortError(e));
             return;
         }
         try {
-            messageFile = parse(messagesFile);
+            messageFile = FichierConfig.charger(this, "messages.yml");
         } catch (IOException | InvalidConfigurationException e) {
-            send(sender, "reload-error", "{file}", messagesFile.getName(), "{error}", shortError(e));
+            send(sender, "reload-error", "{file}", "messages.yml", "{error}", shortError(e));
             return;
         }
-        reloadConfig();
+        this.config = config;
         applySettings(config, readMessages(messageFile));
         scheduleTasks(config);
         // Le titre et les boutons d'un menu ouvert viennent de la configuration : on le rouvre avec la nouvelle
@@ -361,25 +367,26 @@ public class SHVoidItems extends JavaPlugin implements Listener, TabExecutor {
         getLogger().info("Configuration rechargée par " + sender.getName());
     }
 
-    /** Lit un fichier YAML sans rien avaler : une erreur de syntaxe est relancée. */
-    private static YamlConfiguration parse(File file) throws IOException, InvalidConfigurationException {
-        YamlConfiguration yaml = new YamlConfiguration();
-        yaml.load(file);
-        return yaml;
+    @Override
+    public FileConfiguration getConfig() {
+        return config;
     }
 
-    /** config.yml lu strictement, avec les valeurs du jar pour toute clé absente (comme getConfig()). */
-    private YamlConfiguration parseConfig(File file) throws IOException, InvalidConfigurationException {
-        YamlConfiguration yaml = parse(file);
-        try (Reader defaults = new InputStreamReader(Objects.requireNonNull(getResource("config.yml")), StandardCharsets.UTF_8)) {
-            yaml.setDefaults(YamlConfiguration.loadConfiguration(defaults));
+    /** Fichier du jar seul. */
+    private YamlConfiguration jarFile(String name) {
+        try (Reader in = new InputStreamReader(Objects.requireNonNull(getResource(name)), StandardCharsets.UTF_8)) {
+            return YamlConfiguration.loadConfiguration(in);
+        } catch (IOException | RuntimeException e) {
+            getLogger().log(Level.WARNING, name + " de référence illisible : " + e.getMessage());
+            return new YamlConfiguration();
         }
-        return yaml;
     }
 
     /** Message d'erreur YAML sur une ligne, sans les '&' qui seraient lus comme des codes couleur. */
     private static String shortError(Exception e) {
-        String text = String.valueOf(e.getMessage()).replace("&", "").replaceAll("\\s+", " ").trim();
+        // FichierConfig met le nom du fichier devant l'erreur : l'erreur d'origine est dans la cause
+        Throwable shown = e.getCause() instanceof InvalidConfigurationException cause ? cause : e;
+        String text = String.valueOf(shown.getMessage()).replace("&", "").replaceAll("\\s+", " ").trim();
         return text.length() > 220 ? text.substring(0, 220) + "..." : text;
     }
 
@@ -458,7 +465,12 @@ public class SHVoidItems extends JavaPlugin implements Listener, TabExecutor {
     }
 
     private Map<String, String> loadMessages() {
-        return readMessages(YamlConfiguration.loadConfiguration(new File(getDataFolder(), "messages.yml")));
+        try {
+            return readMessages(FichierConfig.charger(this, "messages.yml"));
+        } catch (IOException | InvalidConfigurationException e) {
+            getLogger().log(Level.SEVERE, "messages.yml illisible, textes du jar utilisés : " + shortError(e));
+            return readMessages(new YamlConfiguration());
+        }
     }
 
     /** Textes de messages.yml, avec la valeur du jar pour ceux qu'il n'a pas. */
@@ -911,19 +923,9 @@ public class SHVoidItems extends JavaPlugin implements Listener, TabExecutor {
             (float) Math.clamp(cfg.getDouble(path + "-pitch", pitch), 0.5, 2));
     }
 
-    /** Son lu en config : ancien nom (ENTITY_PLAYER_LEVELUP) ou clé (minecraft:entity.player.levelup). */
+    /** Son lu en config : ancien nom (ENTITY_PLAYER_LEVELUP) ou clé (minecraft:entity.player.levelup) ; null si inconnu. */
     private static Sound sound(String raw) {
-        if (raw == null || raw.isBlank()) return null;
-        String s = raw.trim();
-        if (s.indexOf(':') >= 0 || s.indexOf('.') >= 0) {
-            NamespacedKey key = NamespacedKey.fromString(s.toLowerCase(Locale.ROOT));
-            return key == null ? null : Registry.SOUND_EVENT.get(key);
-        }
-        try {
-            return (Sound) Sound.class.getField(s.toUpperCase(Locale.ROOT)).get(null);
-        } catch (ReflectiveOperationException | ClassCastException e) {
-            return null;
-        }
+        return NomsJeu.son(raw, null, null);
     }
 
     // ---------------------------------------------------------------------------------------------------------------
