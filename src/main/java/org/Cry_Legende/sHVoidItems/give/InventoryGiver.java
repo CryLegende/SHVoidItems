@@ -1,5 +1,6 @@
 package org.Cry_Legende.sHVoidItems.give;
 
+import org.Cry_Legende.sHVoidItems.Dons;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
 
@@ -38,10 +39,10 @@ public final class InventoryGiver implements ItemGiver {
         return stacks.toArray(new ItemStack[0]);
     }
 
-    /** Ce qui n'a pas trouvé de place est jeté aux pieds du joueur plutôt que perdu. */
+    /** Ce qui n'a pas trouvé de place est posé sur le joueur, comme le reste d'un /give (voir {@link Dons}), plutôt que perdu. */
     static void spill(Player player, Collection<ItemStack> leftovers) {
         for (ItemStack leftover : leftovers) {
-            player.getWorld().dropItemNaturally(player.getLocation(), leftover);
+            Dons.poser(player, leftover);
         }
     }
 }
