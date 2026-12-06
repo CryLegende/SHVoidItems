@@ -1,7 +1,7 @@
 name: SHVoidItems
 version: '${project.version}'
 main: org.Cry_Legende.sHVoidItems.SHVoidItems
-api-version: '1.20'
+api-version: '1.21'
 author: Cry_Legende
 description: Garde les items tombés dans le vide d'une île, rachetables auprès du Marchand des abîmes.
 depend: [SuperiorSkyblock2, Vault]
