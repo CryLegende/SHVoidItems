@@ -6,8 +6,8 @@ author: Cry_Legende
 description: Garde les items tombés dans le vide d'une île, rachetables auprès du Marchand des abîmes.
 depend: [SuperiorSkyblock2, Vault]
 # Facultatifs : SHLogs (journal des rachats), WildStacker (quantité réelle des piles au sol), SHInventoryPages (rachats rangés
-# dans toutes les pages du joueur). SHNetwork et SHSkyBridge : sans eux, le plugin se comporte comme sur un serveur seul.
-softdepend: [SHLogs, WildStacker, SHInventoryPages, SHNetwork, SHSkyBridge]
+# dans toutes les pages du joueur).
+softdepend: [SHLogs, WildStacker, SHInventoryPages]
 
 commands:
   void:
