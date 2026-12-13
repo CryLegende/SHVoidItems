@@ -23,8 +23,3 @@ usage: "&7&l« &e&lSH &8&l» &7Utilisation : &e/shvoiditems &7<&e{subcommands}&7
 # /shvoiditems reload. {file} : fichier illisible, {error} : cause (l'ancienne configuration reste en place)
 reload-done: "&7&l« &a&lSH &8&l» &7Configuration et messages rechargés."
 reload-error: "&7&l« &c&lSH &8&l» &7Rechargement annulé, &c{file} &7est illisible : &c{error}"
-reload-restart: "&7&l« &6&lSH &8&l» &7La section &6reseau &7ne se lit qu'au démarrage : &6redémarrage nécessaire &7pour la changer."
-
-# Mode réseau : île hébergée par un autre serveur
-network-forward: "&7&l« &e&lSH &8&l» &7Ton île est sur le serveur &e{serveur}&7 : le menu s'ouvre &eà ton arrivée&7."
-network-other-server: "&7&l« &6&lSH &8&l» &7L'île de ce joueur est sur le serveur &6{serveur}&7 : son menu s'ouvre depuis là-bas."

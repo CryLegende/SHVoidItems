@@ -10,8 +10,6 @@ import net.milkbowl.vault.economy.Economy;
 import org.Cry_Legende.sHVoidItems.give.InventoryGiver;
 import org.Cry_Legende.sHVoidItems.give.ItemGiver;
 import org.Cry_Legende.sHVoidItems.give.PagesGiver;
-import org.Cry_Legende.sHVoidItems.network.NetworkLink;
-import org.Cry_Legende.sHVoidItems.network.ShNetworkLink;
 import org.Cry_Legende.sHVoidItems.stack.StackAmounts;
 import org.Cry_Legende.sHVoidItems.stack.WildStackerAmounts;
 import org.Cry_Legende.sHVoidItems.utils.ActionLog;
@@ -36,7 +34,6 @@ import org.bukkit.event.Listener;
 import org.bukkit.event.entity.EntityRemoveEvent;
 import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.event.inventory.InventoryDragEvent;
-import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
@@ -109,8 +106,6 @@ public class SHVoidItems extends JavaPlugin implements Listener, TabExecutor {
     private volatile double margin;
     private volatile String purchaseLogFile;
     private volatile String purchaseLogFormat;
-    // Valeur de reseau.actif au démarrage : le mode réseau ne se branche ni ne se débranche à chaud
-    private boolean networkConfigured;
     // Tâches planifiées, reprogrammées par le rechargement avec les périodes de config.yml
     private BukkitTask saveTask;
     private BukkitTask purgeTask;
@@ -120,12 +115,6 @@ public class SHVoidItems extends JavaPlugin implements Listener, TabExecutor {
     private StackAmounts stackAmounts = (item, visible) -> visible;
     // Remise des items rachetés : l'inventaire porté, ou toutes les pages du joueur avec SHInventoryPages
     private ItemGiver giver = new InventoryGiver();
-    // Non nul seulement avec SHSkyBridge et SHNetwork (plusieurs serveurs se partagent les îles) : un serveur ne garde
-    // les items tombés dans le vide que des îles qu'il héberge, et n'en retire rien pour les autres
-    private NetworkLink network;
-    // Joueurs envoyés ici par un autre serveur pour ouvrir le menu de leur île : joueur -> fin de validité (ms)
-    private final Map<UUID, Long> pendingMenus = new ConcurrentHashMap<>();
-    private volatile long arrivalKeepMs = 60_000L;
     // Réglages de config.yml, complétés par les options nouvelles du jar
     private volatile YamlConfiguration config = new YamlConfiguration();
 
@@ -140,7 +129,6 @@ public class SHVoidItems extends JavaPlugin implements Listener, TabExecutor {
             config.setDefaults(jarFile("config.yml"));
         }
         FileConfiguration cfg = getConfig();
-        networkConfigured = cfg.getBoolean("reseau.actif", true);
         applySettings(cfg, loadMessages());
         if (!setupEconomy()) return;
         getServer().getPluginManager().registerEvents(this, this);
@@ -152,7 +140,6 @@ public class SHVoidItems extends JavaPlugin implements Listener, TabExecutor {
         dataLoaded = true;
         enableStackAmounts();
         enableGiver();
-        enableNetwork();
         scheduleTasks(cfg);
     }
 
@@ -200,55 +187,6 @@ public class SHVoidItems extends JavaPlugin implements Listener, TabExecutor {
         }
     }
 
-    /**
-     * Passe en mode réseau si SHSkyBridge et SHNetwork sont installés et 'reseau.actif' est vrai. Les classes qui touchent
-     * à eux ne sont chargées qu'ici : sans eux, le plugin se comporte exactement comme avant.
-     */
-    private void enableNetwork() {
-        if (!getConfig().getBoolean("reseau.actif", true)) return;
-        if (!Bukkit.getPluginManager().isPluginEnabled("SHNetwork") || !Bukkit.getPluginManager().isPluginEnabled("SHSkyBridge")) return;
-        try {
-            NetworkLink link = ShNetworkLink.open();
-            arrivalKeepMs = Math.max(5, getConfig().getInt("reseau.arrivee-secondes", 60)) * 1000L;
-            link.listenArrivals((player, island) -> {
-                if (link.isHostedHere(island)) pendingMenus.put(player, System.currentTimeMillis() + arrivalKeepMs);
-            });
-            network = link;
-            getLogger().info("SHSkyBridge détecté : les items tombés dans le vide ne concernent que les îles hébergées par ce serveur.");
-        } catch (Exception | LinkageError e) {
-            getLogger().log(Level.SEVERE, "SHSkyBridge ou SHNetwork présent mais inutilisable, fonctionnement d'un serveur seul : " + e);
-        }
-    }
-
-    /** Vrai si l'île est hébergée par ce serveur (toujours vrai sans mode réseau). */
-    private boolean isHosted(UUID island) {
-        return network == null || network.isHostedHere(island);
-    }
-
-    /**
-     * Île de ce joueur hébergée par un autre serveur : il y est envoyé, et son menu s'ouvre à l'arrivée.
-     * Vrai si le joueur est parti (ou va partir), faux si le menu peut s'ouvrir ici.
-     */
-    private boolean forwardToHost(Player player) {
-        if (network == null) return false;
-        Island island = SuperiorSkyblockAPI.getPlayer(player).getIsland();
-        if (island == null || network.isHostedHere(island.getUniqueId())) return false;
-        send(player, "network-forward", "{serveur}", network.hostOf(island.getUniqueId()));
-        network.sendToHost(player, island.getUniqueId());
-        return true;
-    }
-
-    @EventHandler
-    public void onJoin(PlayerJoinEvent e) {
-        Long until = pendingMenus.remove(e.getPlayer().getUniqueId());
-        if (until == null || until < System.currentTimeMillis()) return;
-        Player player = e.getPlayer();
-        // Un instant après l'arrivée : le joueur doit être chargé (inventaire synchronisé) avant d'ouvrir le menu
-        getServer().getScheduler().runTaskLater(this, () -> {
-            if (player.isOnline()) openOwnMenu(player);
-        }, 20L);
-    }
-
     @Override
     public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
         if (command.getName().equalsIgnoreCase("shvoiditems")) {
@@ -263,7 +201,7 @@ public class SHVoidItems extends JavaPlugin implements Listener, TabExecutor {
 
         try {
             if (args.length == 0) {
-                if (!forwardToHost(player)) openOwnMenu(player);
+                openOwnMenu(player);
             } else {
                 // Ancienne forme /void <joueur> : même effet que /shvoiditems view <joueur>
                 openMenuOf(player, args[0]);
@@ -363,7 +301,6 @@ public class SHVoidItems extends JavaPlugin implements Listener, TabExecutor {
             if (menu != null) openMenu(viewer, menu.island(), menu.page());
         }
         send(sender, "reload-done");
-        if (config.getBoolean("reseau.actif", true) != networkConfigured) send(sender, "reload-restart");
         getLogger().info("Configuration rechargée par " + sender.getName());
     }
 
@@ -534,14 +471,12 @@ public class SHVoidItems extends JavaPlugin implements Listener, TabExecutor {
         }
     }
 
-    /** Retire les items expirés des îles hébergées ici, et les annonces d'arrivée qui n'ont plus de raison d'être. */
+    /** Retire les items expirés. */
     private void purgeExpired() {
         long now = System.currentTimeMillis() / 1000L;
-        // Les entrées d'une île hébergée ailleurs sont gardées telles quelles : c'est son hôte qui les fait expirer
         islandsItems.forEach((id, map) -> {
-            if (isHosted(id) && map.values().removeIf(item -> item.expireAt() <= now)) dirty.set(true);
+            if (map.values().removeIf(item -> item.expireAt() <= now)) dirty.set(true);
         });
-        pendingMenus.values().removeIf(until -> until < System.currentTimeMillis());
     }
 
     // ---------------------------------------------------------------------------------------------------------------
@@ -577,8 +512,6 @@ public class SHVoidItems extends JavaPlugin implements Listener, TabExecutor {
         Island island = islandAround(item.getLocation());
         if (island == null) return;
         UUID id = island.getUniqueId();
-        // Chunk d'une île hébergée ailleurs, chargé ici par hasard : ses items sont ceux de son hôte
-        if (!isHosted(id)) return;
         track(id, stack.asOne(), stackAmounts.of(item, stack.getAmount()));
     }
 
@@ -630,10 +563,6 @@ public class SHVoidItems extends JavaPlugin implements Listener, TabExecutor {
         Island island = SuperiorSkyblockAPI.getPlayer(target).getIsland();
         if (island == null) {
             send(viewer, "target-no-island");
-            return;
-        }
-        if (!isHosted(island.getUniqueId())) {
-            send(viewer, "network-other-server", "{serveur}", network.hostOf(island.getUniqueId()));
             return;
         }
         openMenu(viewer, island.getUniqueId(), 1);
