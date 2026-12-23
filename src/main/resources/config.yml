@@ -5,7 +5,8 @@
 # identiques se cumulent, et l'ensemble disparaît defaults.expire-seconds après le premier. Avec WildStacker, c'est la
 # quantité réelle d'une pile au sol qui est retenue. Avec SHInventoryPages, un rachat se range aussi dans les autres pages
 # de l'inventaire du joueur, et non plus seulement dans l'inventaire porté.
-# Les messages sont dans messages.yml.
+# Un bouton du menu ouvre « Derniers rachats » : ce que l'île a repris, par qui et pour combien, vu par tous ses membres.
+# Les messages sont dans messages.yml, les rachats gardés dans purchases.yml (écrit par le plugin).
 #
 # Commandes :
 #   /void (alias /shvoid)           Ouvre le menu des items tombés dans le vide de son île.
@@ -93,10 +94,50 @@ options:
   nav-sound-volume: 0.8
   nav-sound-pitch: 1.0
 
+# Page « Derniers rachats » du menu : ce que l'île a repris, du plus récent au plus ancien.
+history:
+  # Jours gardés, et rachats gardés au plus par île
+  keep-days: 30
+  max-per-island: 200
+  title: "&8Derniers rachats &7(%page%/%max%)"
+  # Date de %date% (motif Java : dd jour, MM mois, HH heure, mm minutes)
+  date-format: "dd/MM 'à' HH:mm"
+  # Texte de %price%, selon la monnaie du rachat (currency.type). %amount% : le prix payé.
+  price-one: "1 éclat d'écho"
+  price-many: "%amount% éclats d'écho"
+  price-money: "%amount% SHCoins"
+  # Lore de chaque item. Variables : %lore% (lore d'origine de l'item), %quantity%, %player%, %price%, %date%.
+  lore:
+    - "%lore%"
+    - ""
+    - "&e%quantity% &7repris par &e%player%"
+    - "&7pour &5%price%"
+    - "&8Le %date%"
+  # Bouton du menu principal qui ouvre la page (slot à -1 : pas de bouton)
+  button:
+    material: "WRITABLE_BOOK"
+    display-name: "&eDerniers rachats"
+    lore:
+      - ""
+      - "&8&l« &7Qui a repris quoi sur votre île,"
+      - "&7et pour combien &8&l»"
+      - ""
+      - "&7&o(( &e&oCliquez pour ouvrir &7&o))"
+    slot: 47
+  # Retour au menu principal, et ce que montre une page vide
+  back:
+    material: "PAPER"
+    display-name: "&c⤾ Retour &7(Clic)"
+    slot: 49
+  empty:
+    material: "PAPER"
+    display-name: "&7Aucun rachat récent"
+    slot: 22
+
 # Marge en blocs autour d'une île où un item tombé dans le vide lui est encore attribué.
 void-margin: 3.0
 
-# data.yml : écriture (seulement si quelque chose a changé) et retrait des items expirés, en secondes.
+# data.yml et purchases.yml : écriture (seulement si quelque chose a changé) et retrait de ce qui a expiré, en secondes.
 data:
   save-seconds: 60
   expire-check-seconds: 60

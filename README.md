@@ -22,7 +22,11 @@ emplacements (`/void`) contre des éclats d'écho, ou de l'argent Vault selon `c
 (`custom.<MATÉRIAU>.price`) et `blacklist` écarte des matériaux. Être membre de l'île est vérifié à l'ouverture et à chaque rachat :
 un joueur exclu pendant que son menu est ouvert ne rachète plus rien.
 
-Chaque rachat est écrit dans le fichier `rachats` de SHLogs (`plugins/SHLogs/SHVoidItems/`).
+Le bouton « Derniers rachats » du menu ouvre une page en lecture seule, vue par tous les membres de l'île : chaque item repris, par qui,
+pour combien et quand, du plus récent au plus ancien. Les rachats sont gardés dans `purchases.yml` pendant `history.keep-days` jours,
+`history.max-per-island` au plus par île.
+
+Chaque rachat est aussi écrit dans le fichier `rachats` de SHLogs (`plugins/SHLogs/SHVoidItems/`).
 
 Utilisé sur : **Opale**.
 
@@ -35,9 +39,9 @@ Utilisé sur : **Opale**.
 
 | Commande | Alias | Description | Permission |
 |---|---|---|---|
-| `/void` | `/shvoid` | Ouvre le menu des Void Items de votre île | `shvoiditems.use` |
+| `/void` | `/shvoid` | Ouvre le menu des Void Items de votre île, avec ses derniers rachats | `shvoiditems.use` |
 | `/shvoiditems view <joueur>` | `/void <joueur>` | Ouvre le menu des Void Items de l'île d'un joueur en ligne (complétion des noms) | `shvoiditems.admin.view` |
-| `/shvoiditems reload` | — | Relit `config.yml` et `messages.yml` (un fichier illisible ne change rien, `data.yml` n'est jamais relu) | `shvoiditems.admin.reload` |
+| `/shvoiditems reload` | — | Relit `config.yml` et `messages.yml` (un fichier illisible ne change rien, `data.yml` et `purchases.yml` ne sont jamais relus) | `shvoiditems.admin.reload` |
 
 ## Permissions
 

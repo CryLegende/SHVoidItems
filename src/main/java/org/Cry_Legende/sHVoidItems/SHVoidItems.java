@@ -49,6 +49,9 @@ import java.io.Reader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
@@ -106,6 +109,9 @@ public class SHVoidItems extends JavaPlugin implements Listener, TabExecutor {
     private volatile double margin;
     private volatile String purchaseLogFile;
     private volatile String purchaseLogFormat;
+    // Page « Derniers rachats » : ses réglages et les rachats de chaque île
+    private volatile History history;
+    private Purchases purchases;
     // Tâches planifiées, reprogrammées par le rechargement avec les périodes de config.yml
     private BukkitTask saveTask;
     private BukkitTask purgeTask;
@@ -138,6 +144,8 @@ public class SHVoidItems extends JavaPlugin implements Listener, TabExecutor {
         if (!dataFile.exists()) saveResource("data.yml", false);
         loadData();
         dataLoaded = true;
+        purchases = new Purchases(new File(getDataFolder(), "purchases.yml"), getLogger());
+        purchases.load();
         enableStackAmounts();
         enableGiver();
         scheduleTasks(cfg);
@@ -151,7 +159,10 @@ public class SHVoidItems extends JavaPlugin implements Listener, TabExecutor {
         long saveTicks = Math.max(1, cfg.getLong("data.save-seconds", 60)) * 20L;
         long expireTicks = Math.max(1, cfg.getLong("data.expire-check-seconds", 60)) * 20L;
         long refreshTicks = Math.max(1, cfg.getLong("menu.refresh-ticks", 20));
-        saveTask = getServer().getScheduler().runTaskTimerAsynchronously(this, this::saveData, saveTicks, saveTicks);
+        saveTask = getServer().getScheduler().runTaskTimerAsynchronously(this, () -> {
+            saveData();
+            purchases.save();
+        }, saveTicks, saveTicks);
         purgeTask = getServer().getScheduler().runTaskTimerAsynchronously(this, this::purgeExpired, 0, expireTicks);
         refreshTask = getServer().getScheduler().runTaskTimer(this, this::refreshMenus, refreshTicks, refreshTicks);
     }
@@ -159,9 +170,10 @@ public class SHVoidItems extends JavaPlugin implements Listener, TabExecutor {
     @Override
     public void onDisable() {
         saveData();
+        if (purchases != null) purchases.save();
         // Une fois les écouteurs retirés, un menu resté ouvert ne serait plus protégé
         for (Player viewer : getServer().getOnlinePlayers()) {
-            if (menuOf(viewer) != null) viewer.closeInventory();
+            if (menuOf(viewer) != null || purchasesMenuOf(viewer) != null) viewer.closeInventory();
         }
     }
 
@@ -299,6 +311,8 @@ public class SHVoidItems extends JavaPlugin implements Listener, TabExecutor {
         for (Player viewer : getServer().getOnlinePlayers()) {
             VoidMenu menu = menuOf(viewer);
             if (menu != null) openMenu(viewer, menu.island(), menu.page());
+            PurchasesMenu bought = purchasesMenuOf(viewer);
+            if (bought != null) openPurchases(viewer, bought.island(), bought.page());
         }
         send(sender, "reload-done");
         getLogger().info("Configuration rechargée par " + sender.getName());
@@ -359,6 +373,7 @@ public class SHVoidItems extends JavaPlugin implements Listener, TabExecutor {
         Tone buy = tone(cfg, "options.buy-sound", "entity.experience_orb.pickup", 0.35, 1.2);
         Tone deny = tone(cfg, "options.refus-sound", "entity.villager.no", 0.6, 1.0);
         Tone nav = tone(cfg, "options.nav-sound", "item.book.page_turn", 0.8, 1.0);
+        History pageHistory = loadHistory(cfg);
 
         menuTitle = title;
         itemsPerPage = perPage;
@@ -371,6 +386,7 @@ public class SHVoidItems extends JavaPlugin implements Listener, TabExecutor {
         buyTone = buy;
         denyTone = deny;
         navTone = nav;
+        history = pageHistory;
         blacklist = cfg.getStringList("blacklist").stream().map(Material::matchMaterial).filter(Objects::nonNull).collect(Collectors.toUnmodifiableSet());
         messages = loadedMessages;
         countdownFormat = cfg.getString("countdown-format", "");
@@ -385,20 +401,47 @@ public class SHVoidItems extends JavaPlugin implements Listener, TabExecutor {
         if (section == null) return defs;
         for (String key : section.getKeys(false)) {
             ConfigurationSection s = section.getConfigurationSection(key);
-            if (s == null) continue;
-            Material material = Material.matchMaterial(s.getString("material", ""));
-            int slot = s.getInt("slot");
-            if (material == null || material.isAir() || slot < 0 || slot >= VoidMenu.SIZE) {
-                getLogger().warning("menu.items." + key + " ignoré : matériau ou slot invalide.");
-                continue;
-            }
-            ItemStack icon = new ItemStack(material);
-            ItemMeta meta = icon.getItemMeta();
-            meta.displayName(itemText(s.getString("display-name", "")));
-            icon.setItemMeta(meta);
-            defs.put(key, new MenuItemDef(icon, slot, s.getString("command")));
+            MenuItemDef def = s == null ? null : menuItem("menu.items." + key, s);
+            if (def != null) defs.put(key, def);
         }
         return defs;
+    }
+
+    /** Un bouton de config.yml, ou null (et un avertissement) si son matériau ou son emplacement est invalide. */
+    private MenuItemDef menuItem(String path, ConfigurationSection s) {
+        Material material = Material.matchMaterial(s.getString("material", ""));
+        int slot = s.getInt("slot");
+        if (material == null || material.isAir() || slot < 0 || slot >= VoidMenu.SIZE) {
+            getLogger().warning(path + " ignoré : matériau ou slot invalide.");
+            return null;
+        }
+        ItemStack icon = new ItemStack(material);
+        ItemMeta meta = icon.getItemMeta();
+        meta.displayName(itemText(s.getString("display-name", "")));
+        List<Component> lore = s.getStringList("lore").stream().map(SHVoidItems::itemText).toList();
+        if (!lore.isEmpty()) meta.lore(lore);
+        icon.setItemMeta(meta);
+        return new MenuItemDef(icon, slot, s.getString("command"));
+    }
+
+    /** Réglages de la page « Derniers rachats ». Un slot à -1 retire son bouton du menu. */
+    private History loadHistory(FileConfiguration cfg) {
+        DateTimeFormatter format;
+        try {
+            format = DateTimeFormatter.ofPattern(cfg.getString("history.date-format", "dd/MM 'à' HH:mm"), Locale.FRANCE);
+        } catch (IllegalArgumentException e) {
+            getLogger().warning("history.date-format invalide, dd/MM 'à' HH:mm utilisé : " + e.getMessage());
+            format = DateTimeFormatter.ofPattern("dd/MM 'à' HH:mm", Locale.FRANCE);
+        }
+        Map<String, MenuItemDef> buttons = new HashMap<>();
+        for (String key : List.of("button", "back", "empty")) {
+            ConfigurationSection s = cfg.getConfigurationSection("history." + key);
+            MenuItemDef def = s == null || s.getInt("slot") == -1 ? null : menuItem("history." + key, s);
+            if (def != null) buttons.put(key, def);
+        }
+        return new History(Math.max(1, cfg.getInt("history.keep-days", 30)), Math.max(1, cfg.getInt("history.max-per-island", 200)),
+            cfg.getString("history.title", ""), format, cfg.getString("history.price-one", ""), cfg.getString("history.price-many", ""),
+            cfg.getString("history.price-money", ""), List.copyOf(cfg.getStringList("history.lore")), buttons);
     }
 
     private Map<String, String> loadMessages() {
@@ -477,6 +520,8 @@ public class SHVoidItems extends JavaPlugin implements Listener, TabExecutor {
         islandsItems.forEach((id, map) -> {
             if (map.values().removeIf(item -> item.expireAt() <= now)) dirty.set(true);
         });
+        History kept = history;
+        purchases.purge(now - kept.keepDays() * 86400L, kept.max());
     }
 
     // ---------------------------------------------------------------------------------------------------------------
@@ -603,6 +648,15 @@ public class SHVoidItems extends JavaPlugin implements Listener, TabExecutor {
         if (prev != null && menu.page() > 1) inv.setItem(prev.slot(), prev.icon());
         if (next != null && menu.page() < menu.pages()) inv.setItem(next.slot(), next.icon());
         if (close != null) inv.setItem(close.slot(), close.icon());
+        MenuItemDef bought = purchasesButton();
+        if (bought != null) inv.setItem(bought.slot(), bought.icon());
+    }
+
+    /** Bouton « Derniers rachats » du menu, null s'il est retiré ou si un autre bouton a déjà son emplacement. */
+    private MenuItemDef purchasesButton() {
+        MenuItemDef button = history.buttons().get("button");
+        if (button == null || menuItems.values().stream().anyMatch(other -> other.slot() == button.slot())) return null;
+        return button;
     }
 
     /** Écrit les items de la page dans leurs emplacements, et vide ceux qui ne servent plus. */
@@ -644,6 +698,77 @@ public class SHVoidItems extends JavaPlugin implements Listener, TabExecutor {
         }
     }
 
+    // ---------------------------------------------------------------------------------------------------------------
+    // Derniers rachats
+    // ---------------------------------------------------------------------------------------------------------------
+
+    /** Ouvre les derniers rachats de l'île à la page demandée (ramenée entre la première et la dernière). */
+    private void openPurchases(Player viewer, UUID island, int requestedPage) {
+        History settings = history;
+        List<Purchases.Purchase> list = purchases.of(island);
+        int pages = pageCount(list.size());
+        int page = Math.min(Math.max(1, requestedPage), pages);
+        PurchasesMenu menu = new PurchasesMenu(island, page, pages, LEGACY.deserialize(
+            settings.title().replace("%page%", String.valueOf(page)).replace("%max%", String.valueOf(pages))));
+        Inventory inv = menu.getInventory();
+        int first = (page - 1) * itemsPerPage;
+        for (int slot = 0; slot < itemsPerPage && first + slot < list.size(); slot++) {
+            inv.setItem(slot, purchaseIcon(list.get(first + slot), settings));
+        }
+        MenuItemDef empty = settings.buttons().get("empty");
+        if (list.isEmpty() && empty != null) inv.setItem(empty.slot(), empty.icon());
+        MenuItemDef prev = menuItems.get("prev-page");
+        MenuItemDef next = menuItems.get("next-page");
+        MenuItemDef back = settings.buttons().get("back");
+        if (prev != null && page > 1) inv.setItem(prev.slot(), prev.icon());
+        if (next != null && page < pages) inv.setItem(next.slot(), next.icon());
+        if (back != null) inv.setItem(back.slot(), back.icon());
+        viewer.openInventory(inv);
+    }
+
+    /** L'item racheté, avec qui l'a repris, quand et pour combien. */
+    private ItemStack purchaseIcon(Purchases.Purchase purchase, History settings) {
+        ItemStack stack = purchase.item().clone();
+        stack.setAmount(Math.min(purchase.amount(), Math.max(1, stack.getMaxStackSize())));
+        String price = ("money".equals(purchase.currency()) ? settings.priceMoney() : purchase.price() == 1 ? settings.priceOne() : settings.priceMany())
+            .replace("%amount%", String.valueOf(purchase.price()));
+        String date = settings.date().format(Instant.ofEpochSecond(purchase.when()).atZone(ZoneId.systemDefault()));
+        ItemMeta meta = stack.getItemMeta();
+        List<Component> lore = new ArrayList<>();
+        for (String line : settings.lore()) {
+            if (ORIGINAL_LORE.equals(line)) {
+                List<Component> original = meta.lore();
+                if (original != null) lore.addAll(original);
+            } else {
+                lore.add(itemText(line.replace("%player%", purchase.player()).replace("%quantity%", String.valueOf(purchase.amount()))
+                    .replace("%price%", price).replace("%date%", date)));
+            }
+        }
+        meta.lore(lore);
+        stack.setItemMeta(meta);
+        return stack;
+    }
+
+    private void clickPurchases(Player p, PurchasesMenu menu, int slot) {
+        MenuItemDef back = history.buttons().get("back");
+        MenuItemDef prev = menuItems.get("prev-page");
+        MenuItemDef next = menuItems.get("next-page");
+        if (back != null && slot == back.slot()) {
+            play(navTone, p);
+            openMenu(p, menu.island(), 1);
+        } else if (prev != null && slot == prev.slot() && menu.page() > 1) {
+            play(navTone, p);
+            openPurchases(p, menu.island(), menu.page() - 1);
+        } else if (next != null && slot == next.slot() && menu.page() < menu.pages()) {
+            play(navTone, p);
+            openPurchases(p, menu.island(), menu.page() + 1);
+        }
+    }
+
+    private PurchasesMenu purchasesMenuOf(Player viewer) {
+        return viewer.getOpenInventory().getTopInventory().getHolder(false) instanceof PurchasesMenu menu ? menu : null;
+    }
+
     /** Menu ouvert par ce joueur, ou null s'il regarde autre chose. */
     private VoidMenu menuOf(Player viewer) {
         // false : pas de copie de l'état du bloc quand le joueur a un coffre ouvert
@@ -664,6 +789,12 @@ public class SHVoidItems extends JavaPlugin implements Listener, TabExecutor {
 
     @EventHandler
     public void onInventoryClick(InventoryClickEvent e) {
+        if (e.getView().getTopInventory().getHolder(false) instanceof PurchasesMenu bought) {
+            // Lecture seule : les items montrés sont des copies, aucun clic n'en sort une
+            e.setCancelled(true);
+            if (e.getWhoClicked() instanceof Player p && e.getClickedInventory() == e.getView().getTopInventory()) clickPurchases(p, bought, e.getSlot());
+            return;
+        }
         if (!(e.getView().getTopInventory().getHolder(false) instanceof VoidMenu menu)) return;
         e.setCancelled(true);
         // Un clic dans l'inventaire du joueur ne doit rien acheter
@@ -692,6 +823,14 @@ public class SHVoidItems extends JavaPlugin implements Listener, TabExecutor {
             openMenu(p, menu.island(), menu.page() + 1);
             return;
         }
+        MenuItemDef bought = purchasesButton();
+        if (bought != null && slot == bought.slot()) {
+            if (stillMember(p, menu.island())) {
+                play(navTone, p);
+                openPurchases(p, menu.island(), 1);
+            }
+            return;
+        }
 
         // Identification exacte par l'id posé en PDC : deux items du même type ne se confondent pas
         String itemId = clicked.getItemMeta().getPersistentDataContainer().get(itemIdKey, PersistentDataType.STRING);
@@ -701,7 +840,8 @@ public class SHVoidItems extends JavaPlugin implements Listener, TabExecutor {
     @EventHandler
     public void onInventoryDrag(InventoryDragEvent e) {
         // Un item glissé dans le menu serait perdu à la fermeture
-        if (e.getView().getTopInventory().getHolder(false) instanceof VoidMenu) e.setCancelled(true);
+        Object holder = e.getView().getTopInventory().getHolder(false);
+        if (holder instanceof VoidMenu || holder instanceof PurchasesMenu) e.setCancelled(true);
     }
 
     // ---------------------------------------------------------------------------------------------------------------
@@ -715,13 +855,17 @@ public class SHVoidItems extends JavaPlugin implements Listener, TabExecutor {
         return own != null && own.getUniqueId().equals(island);
     }
 
+    /** {@link #mayBuy}, et sinon le refus : message, son, menu fermé. */
+    private boolean stillMember(Player p, UUID island) {
+        if (mayBuy(p, island)) return true;
+        send(p, "not-member");
+        play(denyTone, p);
+        p.closeInventory();
+        return false;
+    }
+
     private void buy(Player p, UUID island, String itemId) {
-        if (!mayBuy(p, island)) {
-            send(p, "not-member");
-            play(denyTone, p);
-            p.closeInventory();
-            return;
-        }
+        if (!stillMember(p, island)) return;
         Map<String, TrackedItem> items = islandsItems.get(island);
         TrackedItem item = items == null ? null : items.get(itemId);
         if (item == null) return;
@@ -743,6 +887,8 @@ public class SHVoidItems extends JavaPlugin implements Listener, TabExecutor {
         dirty.set(true);
         withdrawFunds(p, price);
         giver.give(p, item.template(), item.amount());
+        purchases.add(island, new Purchases.Purchase(System.currentTimeMillis() / 1000L, p.getName(), item.template(), item.amount(),
+            (int) Math.ceil(price), currencyType), history.max());
         ActionLog.write(this, purchaseLogFile, purchaseLogFormat
             .replace("%player%", p.getName())
             .replace("%amount%", String.valueOf(item.amount()))
@@ -876,6 +1022,14 @@ public class SHVoidItems extends JavaPlugin implements Listener, TabExecutor {
 
     /** Bouton du menu : son icône toute faite, son emplacement et, pour le retour, la commande lancée au clic. */
     private record MenuItemDef(ItemStack icon, int slot, String command) {
+    }
+
+    /**
+     * Réglages de la page « Derniers rachats » : durée et nombre gardés, textes, et ses boutons (button dans le menu
+     * principal, back et empty dans la page).
+     */
+    private record History(int keepDays, int max, String title, DateTimeFormatter date, String priceOne, String priceMany,
+                           String priceMoney, List<String> lore, Map<String, MenuItemDef> buttons) {
     }
 
     /**
