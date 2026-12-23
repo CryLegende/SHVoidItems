@@ -708,7 +708,20 @@ public class SHVoidItems extends JavaPlugin implements Listener, TabExecutor {
     // Rachat
     // ---------------------------------------------------------------------------------------------------------------
 
+    /** Même contrôle qu'à l'ouverture : le menu peut rester ouvert après une exclusion de l'île. */
+    private boolean mayBuy(Player p, UUID island) {
+        if (p.hasPermission(ADMIN_SUBCOMMANDS.get("view"))) return true;
+        Island own = SuperiorSkyblockAPI.getPlayer(p).getIsland();
+        return own != null && own.getUniqueId().equals(island);
+    }
+
     private void buy(Player p, UUID island, String itemId) {
+        if (!mayBuy(p, island)) {
+            send(p, "not-member");
+            play(denyTone, p);
+            p.closeInventory();
+            return;
+        }
         Map<String, TrackedItem> items = islandsItems.get(island);
         TrackedItem item = items == null ? null : items.get(itemId);
         if (item == null) return;

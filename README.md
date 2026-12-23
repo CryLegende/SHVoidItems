@@ -19,7 +19,8 @@ Garde les items tombés dans le vide d'une île, rachetables auprès du Marchand
 Un item qui sort du monde par le bas, à moins de `void-margin` blocs d'une île, est retenu pour cette île : les items identiques se
 cumulent et l'ensemble disparaît `defaults.expire-seconds` après le premier. Les membres de l'île les rachètent dans un menu de 54
 emplacements (`/void`) contre des éclats d'écho, ou de l'argent Vault selon `currency.type`. Le prix se règle par matériau
-(`custom.<MATÉRIAU>.price`) et `blacklist` écarte des matériaux.
+(`custom.<MATÉRIAU>.price`) et `blacklist` écarte des matériaux. Être membre de l'île est vérifié à l'ouverture et à chaque rachat :
+un joueur exclu pendant que son menu est ouvert ne rachète plus rien.
 
 Chaque rachat est écrit dans le fichier `rachats` de SHLogs (`plugins/SHLogs/SHVoidItems/`).
 

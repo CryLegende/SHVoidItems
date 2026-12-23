@@ -2,6 +2,8 @@
 
 # Menu du Marchand des abîmes
 no-island: "&7[NPC] &8Marchand des Abîmes &8&l» &fVous n'avez pas encore d'île..."
+# Rachat refusé : le joueur a quitté l'île, ou en a été exclu, pendant que son menu était ouvert
+not-member: "&7[NPC] &8Marchand des Abîmes &8&l» &fVous n'êtes plus membre de l'île."
 purchase-no-funds: "&7[NPC] &8Marchand des Abîmes &8&l» &fVous n'avez pas assez d'éclats d'echo."
 purchase-no-space: "&7[NPC] &8Marchand des Abîmes &8&l» &fVotre inventaire est plein."
 purchase-success: "&7[NPC] &8Marchand des Abîmes &8&l» &fL'abîme veut bien te rendre ton item, cette fois ci... &7(&aAchat réussi !&7)"
