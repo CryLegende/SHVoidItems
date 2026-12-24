@@ -1,6 +1,6 @@
 package org.Cry_Legende.sHVoidItems.give;
 
-import org.Cry_Legende.sHVoidItems.Dons;
+import org.Cry_Legende.socle.Dons;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
 

@@ -13,6 +13,9 @@ import org.Cry_Legende.sHVoidItems.give.PagesGiver;
 import org.Cry_Legende.sHVoidItems.stack.StackAmounts;
 import org.Cry_Legende.sHVoidItems.stack.WildStackerAmounts;
 import org.Cry_Legende.sHVoidItems.utils.ActionLog;
+import org.Cry_Legende.socle.FichierConfig;
+import org.Cry_Legende.socle.NomsJeu;
+import org.Cry_Legende.socle.Socle;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.Material;
@@ -126,6 +129,7 @@ public class SHVoidItems extends JavaPlugin implements Listener, TabExecutor {
 
     @Override
     public void onEnable() {
+        Socle.demarrer(this);
         itemIdKey = new NamespacedKey(this, "void_item_id");
         try {
             config = FichierConfig.charger(this, "config.yml", CONTENUS_CONFIG);
