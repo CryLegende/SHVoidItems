@@ -82,7 +82,8 @@ final class Purchases {
     }
 
     void load() {
-        YamlConfiguration yaml = YamlConfiguration.loadConfiguration(file);
+        YamlConfiguration yaml = DataFile.load(file, logger);
+        if (yaml == null) return;
         for (String key : yaml.getKeys(false)) {
             ConfigurationSection section = yaml.getConfigurationSection(key);
             if (section == null) continue;

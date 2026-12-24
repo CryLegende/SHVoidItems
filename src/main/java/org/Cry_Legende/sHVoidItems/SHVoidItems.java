@@ -147,7 +147,6 @@ public class SHVoidItems extends JavaPlugin implements Listener, TabExecutor {
         dataFile = new File(getDataFolder(), "data.yml");
         if (!dataFile.exists()) saveResource("data.yml", false);
         loadData();
-        dataLoaded = true;
         purchases = new Purchases(new File(getDataFolder(), "purchases.yml"), getLogger());
         purchases.load();
         enableStackAmounts();
@@ -478,10 +477,16 @@ public class SHVoidItems extends JavaPlugin implements Listener, TabExecutor {
     }
 
     private void loadData() {
-        YamlConfiguration yaml = YamlConfiguration.loadConfiguration(dataFile);
-        islandsItems.clear();
+        YamlConfiguration yaml = DataFile.load(dataFile, getLogger());
+        if (yaml == null) return;
         for (String islandKey : yaml.getKeys(false)) {
-            UUID island = UUID.fromString(islandKey);
+            UUID island;
+            try {
+                island = UUID.fromString(islandKey);
+            } catch (IllegalArgumentException e) {
+                getLogger().warning("data.yml : île illisible, ignorée : " + islandKey);
+                continue;
+            }
             Map<String, TrackedItem> map = new ConcurrentHashMap<>();
             ConfigurationSection islandSection = yaml.getConfigurationSection(islandKey);
             if (islandSection != null) {
@@ -495,6 +500,7 @@ public class SHVoidItems extends JavaPlugin implements Listener, TabExecutor {
             }
             islandsItems.put(island, map);
         }
+        dataLoaded = true;
     }
 
     private synchronized void saveData() {
