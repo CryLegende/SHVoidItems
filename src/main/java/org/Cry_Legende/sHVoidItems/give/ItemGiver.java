@@ -9,8 +9,8 @@ import org.bukkit.inventory.ItemStack;
  */
 public interface ItemGiver {
 
-    /** Vrai si toute la quantité tient chez le joueur : à vérifier avant de le faire payer. */
-    boolean fits(Player player, ItemStack template, int amount);
+    /** Combien de ces {@code amount} exemplaires tiennent chez le joueur : à lire avant de le faire payer. */
+    int room(Player player, ItemStack template, int amount);
 
     /** Donne exactement {@code amount} exemplaires ; ce qui ne trouve pas de place tombe aux pieds du joueur. */
     void give(Player player, ItemStack template, int amount);

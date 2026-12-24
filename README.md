@@ -22,6 +22,10 @@ emplacements (`/void`) contre des éclats d'écho, ou de l'argent Vault selon `c
 (`custom.<MATÉRIAU>.price`) et `blacklist` écarte des matériaux. Être membre de l'île est vérifié à l'ouverture et à chaque rachat :
 un joueur exclu pendant que son menu est ouvert ne rachète plus rien.
 
+Un tas plus grand que la place libre du joueur se reprend en plusieurs fois : il reçoit ce qui tient, paie cette part du prix du tas
+(arrondie à l'unité au-dessus) et lit combien il reste. Le reste garde sa date d'expiration et ne coûte plus que ce qui n'a pas été payé :
+en plusieurs fois, un tas coûte ce qu'il aurait coûté d'un coup.
+
 Le bouton « Derniers rachats » du menu ouvre une page en lecture seule, vue par tous les membres de l'île : chaque item repris, par qui,
 pour combien et quand, du plus récent au plus ancien. Les rachats sont gardés dans `purchases.yml` pendant `history.keep-days` jours,
 `history.max-per-island` au plus par île.

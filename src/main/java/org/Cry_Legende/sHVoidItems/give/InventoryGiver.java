@@ -8,18 +8,16 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 
-/** Remise dans l'inventaire porté : il faut autant d'emplacements libres que de piles à donner. */
+/** Remise dans l'inventaire porté : seuls ses emplacements libres comptent, une pile chacun. */
 public final class InventoryGiver implements ItemGiver {
 
     @Override
-    public boolean fits(Player player, ItemStack template, int amount) {
-        int stackSize = Math.max(1, template.getMaxStackSize());
-        int slotsNeeded = (amount + stackSize - 1) / stackSize;
+    public int room(Player player, ItemStack template, int amount) {
         int free = 0;
         for (ItemStack slot : player.getInventory().getStorageContents()) {
             if (slot == null || slot.isEmpty()) free++;
         }
-        return free >= slotsNeeded;
+        return Math.min(amount, free * Math.max(1, template.getMaxStackSize()));
     }
 
     @Override

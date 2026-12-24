@@ -6,6 +6,8 @@ no-island: "&7[NPC] &8Marchand des Abîmes &8&l» &fVous n'avez pas encore d'îl
 not-member: "&7[NPC] &8Marchand des Abîmes &8&l» &fVous n'êtes plus membre de l'île."
 purchase-no-funds: "&7[NPC] &8Marchand des Abîmes &8&l» &fVous n'avez pas assez d'éclats d'echo."
 purchase-no-space: "&7[NPC] &8Marchand des Abîmes &8&l» &fVotre inventaire est plein."
+# Rachat d'une partie du tas, le reste ne tenant pas dans l'inventaire. %amount% : quantité reçue, %left% : quantité qui reste
+purchase-partial: "&7[NPC] &8Marchand des Abîmes &8&l» &fReçu : &a%amount%&f, il en reste &e%left%&f.\n&7Faites de la place, puis revenez prendre le reste."
 purchase-success: "&7[NPC] &8Marchand des Abîmes &8&l» &fL'abîme veut bien te rendre ton item, cette fois ci... &7(&aAchat réussi !&7)"
 # Compte à rebours d'un item arrivé à expiration
 expired: "&cExpiré"

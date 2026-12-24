@@ -48,7 +48,9 @@ currency:
   type: "item"
   item: "ECHO_SHARD"
 
-# expire-seconds : durée de rétention d'un item avant qu'il disparaisse. price : prix d'un rachat, quelle que soit la quantité.
+# expire-seconds : durée de rétention d'un item avant qu'il disparaisse. price : prix d'un tas, quelle que soit sa quantité.
+# Un tas qui ne tient pas dans l'inventaire se reprend en plusieurs fois : ce prix est partagé selon la quantité reçue,
+# arrondi à l'unité au-dessus, et le reste ne coûte que ce qui n'a pas encore été payé.
 defaults:
   expire-seconds: 86400
   price: 1

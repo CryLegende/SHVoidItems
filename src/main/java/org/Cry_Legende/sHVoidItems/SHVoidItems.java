@@ -514,8 +514,9 @@ public class SHVoidItems extends JavaPlugin implements Listener, TabExecutor {
                     String base = islandKey + "." + key;
                     ItemStack template = yaml.getItemStack(base + ".template");
                     if (template != null) {
-                        map.put(key, new TrackedItem(key, template, yaml.getInt(base + ".amount"), yaml.getLong(base + ".expireAt")));
-                        keysByTemplate.computeIfAbsent(island, k -> new ConcurrentHashMap<>()).put(template.asOne(), key);
+                        Double price = yaml.contains(base + ".price") ? Math.max(0, yaml.getDouble(base + ".price")) : null;
+                        map.put(key, new TrackedItem(key, template, yaml.getInt(base + ".amount"), yaml.getLong(base + ".expireAt"), price));
+                        if (price == null) keysByTemplate.computeIfAbsent(island, k -> new ConcurrentHashMap<>()).put(template.asOne(), key);
                     }
                 }
             }
@@ -534,6 +535,7 @@ public class SHVoidItems extends JavaPlugin implements Listener, TabExecutor {
                 yaml.set(base + ".template", item.template());
                 yaml.set(base + ".amount", item.amount());
                 yaml.set(base + ".expireAt", item.expireAt());
+                yaml.set(base + ".price", item.price());
             }));
             Ecriture.ecrire(dataFile.toPath(), yaml.saveToString());
         } catch (IOException e) {
@@ -604,7 +606,7 @@ public class SHVoidItems extends JavaPlugin implements Listener, TabExecutor {
             if (existing == null || existing.expireAt() <= now
                 || map.computeIfPresent(known, (key, current) -> current.plus(quantity)) == null) {
                 String key = UUID.randomUUID().toString();
-                map.put(key, new TrackedItem(key, template, quantity, now + defaultExpireSeconds));
+                map.put(key, new TrackedItem(key, template, quantity, now + defaultExpireSeconds, null));
                 keys.put(template, key);
             }
         }
@@ -714,7 +716,7 @@ public class SHVoidItems extends JavaPlugin implements Listener, TabExecutor {
                     lore.add(itemText(line
                         .replace("%quantity%", String.valueOf(entry.amount()))
                         .replace("%countdown%", countdown(entry.expireAt() - now))
-                        .replace("%price%", String.valueOf((int) Math.ceil(getPrice(stack.getType()))))));
+                        .replace("%price%", String.valueOf((int) Math.ceil(priceOf(entry))))));
                 }
             }
             meta.lore(lore);
@@ -899,36 +901,43 @@ public class SHVoidItems extends JavaPlugin implements Listener, TabExecutor {
         Map<String, TrackedItem> items = islandsItems.get(island);
         TrackedItem item = items == null ? null : items.get(itemId);
         if (item == null) return;
-        double price = getPrice(item.template().getType());
-        if (!hasSufficientFunds(p, price)) {
-            send(p, "purchase-no-funds", "%currency%", currencyName());
+        // Seul ce qui tient chez le joueur est payé et donné, le reste du tas attend chez le Marchand
+        Share share = Share.of(item.amount(), priceOf(item), giver.room(p, item.template(), item.amount()));
+        if (share.taken() == 0) {
+            send(p, "purchase-no-space");
             play(denyTone, p);
             return;
         }
-        // Toute la quantité doit tenir chez le joueur : ce qui n'y tient pas serait déjà payé
-        if (!giver.fits(p, item.template(), item.amount())) {
-            send(p, "purchase-no-space");
+        if (!hasSufficientFunds(p, share.price())) {
+            send(p, "purchase-no-funds", "%currency%", currencyName());
             play(denyTone, p);
             return;
         }
         // Retrait de la map avant de payer et de donner : un second clic ne trouve plus l'item, et un cumul arrivé
         // depuis la lecture (l'entrée a changé) annule ce rachat plutôt que de donner autre chose que ce qui a été vu
         if (!items.remove(itemId, item)) return;
-        if (!withdrawFunds(p, price)) {
+        if (!withdrawFunds(p, share.price())) {
             items.put(itemId, item);
             send(p, "purchase-no-funds", "%currency%", currencyName());
             play(denyTone, p);
             return;
         }
+        // Le reste revient avant le don, sous un autre id : le clic d'un autre membre au même instant visait le tas entier et ne
+        // prend rien, et une chute du même item ouvre un nouveau tas, à son prix à lui
+        if (share.left() > 0) {
+            String leftId = UUID.randomUUID().toString();
+            items.put(leftId, new TrackedItem(leftId, item.template(), share.left(), item.expireAt(), share.leftPrice()));
+        }
         dirty.set(true);
-        giver.give(p, item.template(), item.amount());
-        purchases.add(island, new Purchases.Purchase(System.currentTimeMillis() / 1000L, p.getName(), item.template(), item.amount(),
-            (int) Math.ceil(price), currencyType), history.max());
+        giver.give(p, item.template(), share.taken());
+        int paid = (int) Math.ceil(share.price());
+        purchases.add(island, new Purchases.Purchase(System.currentTimeMillis() / 1000L, p.getName(), item.template(), share.taken(),
+            paid, currencyType), history.max());
         ActionLog.write(this, purchaseLogFile, purchaseLogFormat
             .replace("%player%", p.getName())
-            .replace("%amount%", String.valueOf(item.amount()))
+            .replace("%amount%", String.valueOf(share.taken()))
             .replace("%item%", itemName(item.template()))
-            .replace("%price%", String.valueOf((int) Math.ceil(price))));
+            .replace("%price%", String.valueOf(paid)));
         // Écrits tout de suite des deux côtés : une coupure nette du serveur ne rend pas l'item une seconde fois
         p.saveData();
         getServer().getScheduler().runTaskAsynchronously(this, () -> {
@@ -936,7 +945,8 @@ public class SHVoidItems extends JavaPlugin implements Listener, TabExecutor {
             purchases.save();
         });
         play(buyTone, p);
-        send(p, "purchase-success");
+        if (share.left() == 0) send(p, "purchase-success");
+        else send(p, "purchase-partial", "%amount%", number(share.taken()), "%left%", number(share.left()));
         p.closeInventory();
     }
 
@@ -978,8 +988,9 @@ public class SHVoidItems extends JavaPlugin implements Listener, TabExecutor {
         return true;
     }
 
-    private double getPrice(Material mat) {
-        return customPrices.getOrDefault(mat, defaultPrice);
+    /** Prix d'un tas entier : celui de son matériau, ou ce qui reste à payer d'un tas déjà racheté en partie. */
+    private double priceOf(TrackedItem item) {
+        return item.price() != null ? item.price() : customPrices.getOrDefault(item.template().getType(), defaultPrice);
     }
 
     // ---------------------------------------------------------------------------------------------------------------
@@ -997,6 +1008,11 @@ public class SHVoidItems extends JavaPlugin implements Listener, TabExecutor {
 
     private String message(String key) {
         return messages.getOrDefault(key, key);
+    }
+
+    /** Une quantité comme on l'écrit : 2 304. */
+    private static String number(int quantity) {
+        return String.format(Locale.ROOT, "%,d", quantity).replace(',', ' ');
     }
 
     /** Envoie le message {@code key} ; {@code replacements} alterne texte cherché et texte mis à sa place. */
@@ -1085,11 +1101,12 @@ public class SHVoidItems extends JavaPlugin implements Listener, TabExecutor {
      * @param template un exemplaire de l'item
      * @param amount   quantité totale
      * @param expireAt fin de validité, en secondes depuis l'epoch
+     * @param price    ce qui reste à payer d'un tas racheté en partie, null pour un tas entier (prix de config.yml)
      */
-    private record TrackedItem(String id, ItemStack template, int amount, long expireAt) {
+    private record TrackedItem(String id, ItemStack template, int amount, long expireAt, Double price) {
 
         TrackedItem plus(int quantity) {
-            return new TrackedItem(id, template, (int) Math.min(Integer.MAX_VALUE, (long) amount + quantity), expireAt);
+            return new TrackedItem(id, template, (int) Math.min(Integer.MAX_VALUE, (long) amount + quantity), expireAt, price);
         }
     }
 }

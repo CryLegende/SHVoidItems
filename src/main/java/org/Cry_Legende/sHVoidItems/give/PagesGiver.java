@@ -27,10 +27,10 @@ public final class PagesGiver implements ItemGiver {
     }
 
     @Override
-    public boolean fits(Player player, ItemStack template, int amount) {
+    public int room(Player player, ItemStack template, int amount) {
         ISHInventoryPagesAPI api = api();
-        if (api == null) return fallback.fits(player, template, amount);
-        return api.getFreeSpace(player, template.asOne()) >= amount;
+        if (api == null) return fallback.room(player, template, amount);
+        return Math.min(amount, api.getFreeSpace(player, template.asOne()));
     }
 
     @Override
