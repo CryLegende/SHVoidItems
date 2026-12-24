@@ -1,5 +1,6 @@
 package org.Cry_Legende.sHVoidItems;
 
+import org.Cry_Legende.socle.FichierConfig;
 import org.bukkit.configuration.InvalidConfigurationException;
 import org.bukkit.configuration.file.YamlConfiguration;
 
@@ -31,13 +32,23 @@ final class DataFile {
             File aside = new File(file.getPath() + ".illisible-" + System.currentTimeMillis());
             if (file.renameTo(aside)) {
                 logger.severe(file.getName() + " est abîmé : il est gardé dans " + aside.getName()
-                    + " (à corriger puis à remettre, serveur éteint) et tout repart de zéro. " + e.getMessage());
+                    + " (à corriger puis à remettre, serveur éteint) et tout repart de zéro. " + problem(aside, e));
                 return new YamlConfiguration();
             }
-            logger.severe(file.getName() + " est abîmé et n'a pas pu être mis de côté : rien n'y sera écrit. " + e.getMessage());
+            logger.severe(file.getName() + " est abîmé et n'a pas pu être mis de côté : rien n'y sera écrit. " + problem(file, e));
         } catch (IOException e) {
             logger.severe(file.getName() + " illisible : rien n'y sera écrit jusqu'au prochain démarrage. " + e);
         }
         return null;
+    }
+
+    /** Ce qui ne va pas dans le fichier, en français et avec la ligne. */
+    private static String problem(File file, InvalidConfigurationException error) {
+        try {
+            FichierConfig.lire(file.toPath());
+        } catch (IOException | InvalidConfigurationException clear) {
+            return clear.getMessage();
+        }
+        return error.getMessage();
     }
 }

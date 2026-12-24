@@ -55,6 +55,21 @@ class DataFileTest {
     }
 
     @Test
+    void laConsoleDonneLaLigneEnFrancais() throws Exception {
+        StringBuilder dit = new StringBuilder();
+        Logger journal = Logger.getAnonymousLogger();
+        journal.setUseParentHandlers(false);
+        journal.setFilter(ligne -> {
+            dit.append(ligne.getMessage());
+            return false;
+        });
+        Path fichier = dossier.resolve("data.yml");
+        Files.writeString(fichier, SAIN + "ile-2:\n  b: \"coupé en plein milieu");
+        DataFile.load(fichier.toFile(), journal);
+        assertTrue(dit.toString().contains(", ligne ") && dit.toString().contains("guillemet"), dit.toString());
+    }
+
+    @Test
     void sansFichierRienALire() {
         assertTrue(DataFile.load(new File(dossier.toFile(), "absent.yml"), Logger.getAnonymousLogger()).getKeys(true).isEmpty());
     }
