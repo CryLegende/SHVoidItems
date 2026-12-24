@@ -58,6 +58,7 @@ import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
+import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
@@ -100,7 +101,7 @@ public class SHVoidItems extends JavaPlugin implements Listener, TabExecutor {
     private volatile Material currencyItem;
     private volatile long defaultExpireSeconds;
     private volatile double defaultPrice;
-    private volatile Map<String, Double> customPrices;
+    private volatile Map<Material, Double> customPrices;
     // Sons de la charte : rachat = validation, refus = refus, changement de page et retour = navigation (null = aucun)
     private volatile Tone buyTone;
     private volatile Tone denyTone;
@@ -134,9 +135,8 @@ public class SHVoidItems extends JavaPlugin implements Listener, TabExecutor {
         try {
             config = FichierConfig.charger(this, "config.yml", CONTENUS_CONFIG);
         } catch (IOException | InvalidConfigurationException e) {
-            getLogger().log(Level.SEVERE, "config.yml illisible, valeurs du jar utilisées : " + shortError(e));
-            config = new YamlConfiguration();
-            config.setDefaults(jarFile("config.yml"));
+            getLogger().severe("config.yml illisible, valeurs du jar utilisées : " + shortError(e));
+            config = jarFile("config.yml");
         }
         FileConfiguration cfg = getConfig();
         applySettings(cfg, loadMessages());
@@ -362,15 +362,19 @@ public class SHVoidItems extends JavaPlugin implements Listener, TabExecutor {
     private void applySettings(FileConfiguration cfg, Map<String, String> loadedMessages) {
         String title = cfg.getString("menu.title", "");
         int perPage = Math.min(VoidMenu.SIZE, Math.max(1, cfg.getInt("menu.items-per-page", 45)));
-        Map<String, MenuItemDef> items = loadMenuItems(cfg.getConfigurationSection("menu.items"));
-        String currency = cfg.getString("currency.type");
-        Material currencyMaterial = Material.matchMaterial(cfg.getString("currency.item", ""));
-        if ("item".equals(currency) && currencyMaterial == null) getLogger().warning("currency.item invalide : aucun achat ne sera possible.");
-        Map<String, Double> prices = new HashMap<>();
-        ConfigurationSection custom = cfg.getConfigurationSection("custom");
+        Map<String, MenuItemDef> items = loadMenuItems(section(cfg, "menu.items"));
+        String currency = cfg.getString("currency.type", "").trim().toLowerCase(Locale.ROOT);
+        Material currencyMaterial = NomsJeu.materiau(cfg.getString("currency.item"), getLogger(), "config.yml, currency.item");
+        if (!currency.equals("money") && !(currency.equals("item") && currencyMaterial != null)) {
+            getLogger().severe("config.yml, currency : aucun rachat possible, type doit être « item » (avec un objet du jeu dans item) ou « money ».");
+        }
+        double usualPrice = price(cfg, "defaults.price", "defaults.price", 1);
+        Map<Material, Double> prices = new EnumMap<>(Material.class);
+        ConfigurationSection custom = section(cfg, "custom");
         if (custom != null) {
             for (String k : custom.getKeys(false)) {
-                if (custom.contains(k + ".price")) prices.put(k, custom.getDouble(k + ".price"));
+                Material material = NomsJeu.materiau(k, getLogger(), "config.yml, custom");
+                if (material != null) prices.put(material, price(custom, k + ".price", "custom." + k + ".price", usualPrice));
             }
         }
         Tone buy = tone(cfg, "options.buy-sound", "entity.experience_orb.pickup", 0.35, 1.2);
@@ -384,19 +388,34 @@ public class SHVoidItems extends JavaPlugin implements Listener, TabExecutor {
         currencyType = currency;
         currencyItem = currencyMaterial;
         defaultExpireSeconds = cfg.getLong("defaults.expire-seconds", 86400L);
-        defaultPrice = cfg.getDouble("defaults.price", 1D);
+        defaultPrice = usualPrice;
         customPrices = prices;
         buyTone = buy;
         denyTone = deny;
         navTone = nav;
         history = pageHistory;
-        blacklist = cfg.getStringList("blacklist").stream().map(Material::matchMaterial).filter(Objects::nonNull).collect(Collectors.toUnmodifiableSet());
+        blacklist = cfg.getStringList("blacklist").stream().map(name -> NomsJeu.materiau(name, getLogger(), "config.yml, blacklist"))
+            .filter(Objects::nonNull).collect(Collectors.toUnmodifiableSet());
         messages = loadedMessages;
         countdownFormat = cfg.getString("countdown-format", "");
         loreTemplate = List.copyOf(cfg.getStringList("lore"));
         margin = cfg.getDouble("void-margin", 3D);
         purchaseLogFile = cfg.getString("logs.purchase.file", "rachats");
         purchaseLogFormat = cfg.getString("logs.purchase.format", "%player% -> rachète %amount% %item% (%price% éclats d'écho)");
+    }
+
+    /** Section aux clés libres telle que le staff l'a écrite ; absente du fichier (retirée ou mal nommée), celle du jar. */
+    private static ConfigurationSection section(FileConfiguration cfg, String path) {
+        ConfigurationSection jar = cfg.getDefaults();
+        return cfg.contains(path, true) || jar == null ? cfg.getConfigurationSection(path) : jar.getConfigurationSection(path);
+    }
+
+    /** Un prix de config.yml. Absent, illisible ou négatif, c'est {@code fallback} et la console le dit : jamais gratuit par erreur. */
+    private double price(ConfigurationSection section, String key, String path, double fallback) {
+        Object value = section.get(key);
+        if (value instanceof Number number && number.doubleValue() >= 0 && number.doubleValue() < Integer.MAX_VALUE) return number.doubleValue();
+        getLogger().warning("config.yml, " + path + " : nombre attendu, « " + value + " » lu. " + fallback + " s'applique en attendant.");
+        return fallback;
     }
 
     private Map<String, MenuItemDef> loadMenuItems(ConfigurationSection section) {
@@ -944,7 +963,7 @@ public class SHVoidItems extends JavaPlugin implements Listener, TabExecutor {
     }
 
     private double getPrice(Material mat) {
-        return customPrices.getOrDefault(mat.name(), defaultPrice);
+        return customPrices.getOrDefault(mat, defaultPrice);
     }
 
     // ---------------------------------------------------------------------------------------------------------------
