@@ -913,8 +913,13 @@ public class SHVoidItems extends JavaPlugin implements Listener, TabExecutor {
         // Retrait de la map avant de payer et de donner : un second clic ne trouve plus l'item, et un cumul arrivé
         // depuis la lecture (l'entrée a changé) annule ce rachat plutôt que de donner autre chose que ce qui a été vu
         if (!items.remove(itemId, item)) return;
+        if (!withdrawFunds(p, price)) {
+            items.put(itemId, item);
+            send(p, "purchase-no-funds", "%currency%", currencyName());
+            play(denyTone, p);
+            return;
+        }
         dirty.set(true);
-        withdrawFunds(p, price);
         giver.give(p, item.template(), item.amount());
         purchases.add(island, new Purchases.Purchase(System.currentTimeMillis() / 1000L, p.getName(), item.template(), item.amount(),
             (int) Math.ceil(price), currencyType), history.max());
@@ -923,6 +928,12 @@ public class SHVoidItems extends JavaPlugin implements Listener, TabExecutor {
             .replace("%amount%", String.valueOf(item.amount()))
             .replace("%item%", itemName(item.template()))
             .replace("%price%", String.valueOf((int) Math.ceil(price))));
+        // Écrits tout de suite des deux côtés : une coupure nette du serveur ne rend pas l'item une seconde fois
+        p.saveData();
+        getServer().getScheduler().runTaskAsynchronously(this, () -> {
+            saveData();
+            purchases.save();
+        });
         play(buyTone, p);
         send(p, "purchase-success");
         p.closeInventory();
@@ -941,9 +952,12 @@ public class SHVoidItems extends JavaPlugin implements Listener, TabExecutor {
         return false;
     }
 
-    private void withdrawFunds(Player p, double price) {
-        if ("money".equals(currencyType)) economy.withdrawPlayer(p, price);
-        else if ("item".equals(currencyType)) {
+    /** Prend le prix ; faux si la banque a refusé (rien n'est alors pris). */
+    private boolean withdrawFunds(Player p, double price) {
+        if ("money".equals(currencyType)) {
+            return price <= 0 || economy.withdrawPlayer(p, price).transactionSuccess();
+        }
+        if ("item".equals(currencyType)) {
             int needed = (int) Math.ceil(price);
             for (int i = 0; i < p.getInventory().getSize() && needed > 0; i++) {
                 ItemStack item = p.getInventory().getItem(i);
@@ -960,6 +974,7 @@ public class SHVoidItems extends JavaPlugin implements Listener, TabExecutor {
             }
             p.updateInventory();
         }
+        return true;
     }
 
     private double getPrice(Material mat) {
