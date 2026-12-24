@@ -13,6 +13,7 @@ import org.Cry_Legende.sHVoidItems.give.PagesGiver;
 import org.Cry_Legende.sHVoidItems.stack.StackAmounts;
 import org.Cry_Legende.sHVoidItems.stack.WildStackerAmounts;
 import org.Cry_Legende.sHVoidItems.utils.ActionLog;
+import org.Cry_Legende.socle.Ecriture;
 import org.Cry_Legende.socle.FichierConfig;
 import org.Cry_Legende.socle.NomsJeu;
 import org.Cry_Legende.socle.Socle;
@@ -50,8 +51,6 @@ import java.io.IOException;
 import java.io.InputStreamReader;
 import java.io.Reader;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.StandardCopyOption;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
@@ -528,7 +527,6 @@ public class SHVoidItems extends JavaPlugin implements Listener, TabExecutor {
     private synchronized void saveData() {
         // Rien n'a changé depuis la dernière écriture, ou data.yml n'a pas encore été relu : on n'y touche pas
         if (!dataLoaded || !dirty.getAndSet(false)) return;
-        File tmp = new File(dataFile.getParentFile(), dataFile.getName() + ".tmp");
         try {
             YamlConfiguration yaml = new YamlConfiguration();
             islandsItems.forEach((id, map) -> map.forEach((k, item) -> {
@@ -537,9 +535,7 @@ public class SHVoidItems extends JavaPlugin implements Listener, TabExecutor {
                 yaml.set(base + ".amount", item.amount());
                 yaml.set(base + ".expireAt", item.expireAt());
             }));
-            // Écriture dans un fichier temporaire puis remplacement : un arrêt en plein milieu ne tronque pas data.yml
-            yaml.save(tmp);
-            Files.move(tmp.toPath(), dataFile.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+            Ecriture.ecrire(dataFile.toPath(), yaml.saveToString());
         } catch (IOException e) {
             dirty.set(true);
             getLogger().log(Level.SEVERE, "Erreur sauvegarde data.yml", e);

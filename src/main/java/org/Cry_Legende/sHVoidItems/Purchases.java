@@ -1,13 +1,12 @@
 package org.Cry_Legende.sHVoidItems;
 
+import org.Cry_Legende.socle.Ecriture;
 import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.inventory.ItemStack;
 
 import java.io.File;
 import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -122,11 +121,8 @@ final class Purchases {
                 yaml.set(base + "item", p.item());
             }
         });
-        // Fichier temporaire puis remplacement : un arrêt en plein milieu ne tronque pas le fichier
-        File tmp = new File(file.getParentFile(), file.getName() + ".tmp");
         try {
-            yaml.save(tmp);
-            Files.move(tmp.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+            Ecriture.ecrire(file.toPath(), yaml.saveToString());
         } catch (IOException e) {
             dirty.set(true);
             logger.log(Level.SEVERE, "Erreur sauvegarde " + file.getName(), e);
