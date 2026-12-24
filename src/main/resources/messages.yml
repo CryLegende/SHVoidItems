@@ -14,7 +14,7 @@ currency-money: "argent"
 
 # Commandes /void et /shvoiditems
 player-only: "&7&l« &c&lSH &8&l» &7Cette commande est réservée aux &cjoueurs&7."
-no-permission: "&8&l« &f&lSH &8&l» &fCommande inconnue, essayer autre chose."
+no-permission: "&7&l« &f&lSH &8&l» &fCommande inconnue, essayez autre chose."
 player-not-found: "&7&l« &c&lSH &8&l» &7Joueur &cintrouvable&7."
 target-no-island: "&7&l« &c&lSH &8&l» &7Ce joueur n'a &cpas d'île&7."
 internal-error: "&7&l« &c&lSH &8&l» &7Une &cerreur &7est survenue, consultez la console."

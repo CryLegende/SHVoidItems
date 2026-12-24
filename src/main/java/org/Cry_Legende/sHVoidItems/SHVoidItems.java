@@ -86,6 +86,8 @@ public class SHVoidItems extends JavaPlugin implements Listener, TabExecutor {
 
     private Economy economy;
     private final Map<UUID, Map<String, TrackedItem>> islandsItems = new ConcurrentHashMap<>();
+    // Un exemplaire -> la clé de son entrée, pour cumuler sans comparer l'item à tous ceux de l'île
+    private final Map<UUID, Map<ItemStack, String>> keysByTemplate = new ConcurrentHashMap<>();
     private File dataFile;
     private NamespacedKey itemIdKey;
     // data.yml n'est réécrit que si quelque chose a changé, et jamais avant d'avoir été relu
@@ -514,6 +516,7 @@ public class SHVoidItems extends JavaPlugin implements Listener, TabExecutor {
                     ItemStack template = yaml.getItemStack(base + ".template");
                     if (template != null) {
                         map.put(key, new TrackedItem(key, template, yaml.getInt(base + ".amount"), yaml.getLong(base + ".expireAt")));
+                        keysByTemplate.computeIfAbsent(island, k -> new ConcurrentHashMap<>()).put(template.asOne(), key);
                     }
                 }
             }
@@ -548,6 +551,8 @@ public class SHVoidItems extends JavaPlugin implements Listener, TabExecutor {
         long now = System.currentTimeMillis() / 1000L;
         islandsItems.forEach((id, map) -> {
             if (map.values().removeIf(item -> item.expireAt() <= now)) dirty.set(true);
+            Map<ItemStack, String> keys = keysByTemplate.get(id);
+            if (keys != null) keys.values().removeIf(key -> !map.containsKey(key));
         });
         History kept = history;
         purchases.purge(now - kept.keepDays() * 86400L, kept.max());
@@ -584,7 +589,8 @@ public class SHVoidItems extends JavaPlugin implements Listener, TabExecutor {
         ItemStack stack = item.getItemStack();
         if (blacklist.contains(stack.getType())) return;
         Island island = islandAround(item.getLocation());
-        if (island == null) return;
+        // Le spawn compte comme une île, mais personne ne peut y ouvrir le Marchand
+        if (island == null || island.isSpawn()) return;
         UUID id = island.getUniqueId();
         track(id, stack.asOne(), stackAmounts.of(item, stack.getAmount()));
     }
@@ -595,17 +601,16 @@ public class SHVoidItems extends JavaPlugin implements Listener, TabExecutor {
         long now = System.currentTimeMillis() / 1000L;
         // Les mondes tiquent en parallèle : la recherche puis le cumul (ou la création) se font sous le verrou de la map de l'île
         synchronized (map) {
-            for (Map.Entry<String, TrackedItem> entry : map.entrySet()) {
-                TrackedItem existing = entry.getValue();
-                if (existing.expireAt() <= now || !existing.template().isSimilar(template)) continue;
-                // Le cumul remplace l'entrée seulement si elle y est encore : un item racheté entre-temps n'est jamais remis
-                if (map.computeIfPresent(entry.getKey(), (key, current) -> current.plus(quantity)) != null) {
-                    dirty.set(true);
-                    return;
-                }
+            Map<ItemStack, String> keys = keysByTemplate.computeIfAbsent(island, k -> new ConcurrentHashMap<>());
+            String known = keys.get(template);
+            TrackedItem existing = known == null ? null : map.get(known);
+            // Le cumul remplace l'entrée seulement si elle y est encore : un item racheté entre-temps n'est jamais remis
+            if (existing == null || existing.expireAt() <= now
+                || map.computeIfPresent(known, (key, current) -> current.plus(quantity)) == null) {
+                String key = UUID.randomUUID().toString();
+                map.put(key, new TrackedItem(key, template, quantity, now + defaultExpireSeconds));
+                keys.put(template, key);
             }
-            String key = UUID.randomUUID().toString();
-            map.put(key, new TrackedItem(key, template, quantity, now + defaultExpireSeconds));
         }
         dirty.set(true);
     }
