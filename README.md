@@ -62,6 +62,10 @@ plugins/SHVoidItems/
 └── <a href="src/main/resources/messages.yml">messages.yml</a>
 </pre>
 
+`data.yml` (items en attente) et `purchases.yml` (rachats) sont écrits par le plugin, chaque minute s'ils ont changé et à chaque rachat. Si l'un
+des deux est abîmé au démarrage, il est gardé sous le nom `<fichier>.illisible-<heure>` et la console le dit : une fois corrigé, il se remet à
+sa place serveur éteint.
+
 ## Compilation
 
 Java 25 et Maven :
